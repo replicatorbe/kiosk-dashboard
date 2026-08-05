@@ -37,6 +37,7 @@ sudo nano /etc/kiosk-dashboard.conf
 |---|---|
 | `DASHBOARD_URL_LEFT` / `_RIGHT` | URL de chaque écran (identiques ou distinctes) |
 | `DASHBOARD_HOST` | hôte pingé par le watchdog |
+| `PING_TARGET` | cible du test de connectivité — `8.8.8.8` par défaut |
 | `LEFT_OUTPUT` / `RIGHT_OUTPUT` | sorties vidéo, cf. `xrandr \| grep " connected"` |
 | `SCREEN_MODE`, `SCREEN_WIDTH`, `SCREEN_HEIGHT` | géométrie |
 | `SCALE_FACTOR` | zoom Chromium — `3.0` rend lisible à 3-4 m sur du 27" |
@@ -72,9 +73,29 @@ deux écrans.
 mot de passe que personne ne saisira — la commande reste bloquée ou échoue, et
 la reprise automatique ne fonctionne pas, silencieusement. Appartenir au groupe
 `sudo` ne suffit pas : c'est l'absence de mot de passe qui compte, pas les
-droits. `install.sh --sudoers` pose la règle minimale (`/sbin/reboot` seul,
-validée par `visudo -c`), et les scripts utilisent `sudo -n` pour échouer
-immédiatement en le signalant dans le log plutôt que d'attendre indéfiniment.
+droits. `install.sh --sudoers` pose la règle, validée par `visudo -c` avant
+installation, et les scripts utilisent `sudo -n` pour échouer immédiatement en
+le signalant dans le log plutôt que d'attendre indéfiniment.
+
+La règle est restreinte à `reboot` **sans aucun argument** (syntaxe `""` de
+sudoers). Sans cette restriction, sudoers autorise la commande avec n'importe
+quels arguments : `reboot` étant un lien vers `systemctl` sur Debian,
+`sudo reboot --halt` éteindrait la machine sans la redémarrer — écran mural
+mort jusqu'à une intervention physique.
+
+## Limites de sécurité
+
+`--kiosk` masque l'interface de Chromium ; **ce n'est pas un confinement**. Sur
+un écran mural dont un port USB reste accessible, un clavier branché suffit à
+ouvrir les DevTools (`F12`), donc à exécuter du JavaScript arbitraire dans
+l'origine du dashboard, à naviguer vers `file://` et à lire des fichiers
+locaux avec les droits de l'utilisateur du kiosk. `Ctrl+W` ferme la fenêtre.
+
+Si le dashboard affiche des données sensibles, les drapeaux de ce dépôt ne
+suffisent pas. Il faut une stratégie d'entreprise Chromium dans
+`/etc/chromium/policies/managed/` — `DeveloperToolsAvailability: 2`,
+`URLBlocklist: ["*"]` avec une `URLAllowlist` limitée au dashboard — et
+condamner physiquement les ports USB accessibles au public.
 
 ## Contenu
 
@@ -109,8 +130,14 @@ pkill -f kiosk-dashboard.sh; pkill -f chromium    # arrêt complet
 xrandr | grep " connected"                        # état des sorties vidéo
 ```
 
-Les profils Chromium vivent dans `/tmp/chromium-screen-{left,right}` et sont
-recréés à chaque démarrage — les vider ne casse rien.
+Les profils Chromium vivent dans `/tmp/chromium-screen-{left,right}`. Ils ne
+sont pas effacés par les scripts : les sessions du dashboard survivent donc
+d'un lancement à l'autre, jusqu'au nettoyage de `/tmp` au redémarrage. Les
+vider à la main ne casse rien.
+
+Sur une machine partagée, préférer un chemin non prévisible : un autre
+utilisateur local peut pré-créer ces répertoires en mode permissif avant le
+démarrage du kiosk et lire ensuite les cookies de session du dashboard.
 
 ## Licence
 

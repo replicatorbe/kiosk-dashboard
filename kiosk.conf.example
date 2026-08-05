@@ -14,6 +14,12 @@ DASHBOARD_URL_RIGHT="https://dashboard.example.org/?peek=1"
 # Hôte pingé par network-watchdog.sh.
 DASHBOARD_HOST="dashboard.example.org"
 
+# Cible du test de connectivité de kiosk-dashboard.sh, au démarrage et avant
+# chaque relance. Un résolveur public par défaut : le kiosk attend donc une
+# sortie Internet. Sur un réseau interne sans egress, mettre le dashboard
+# lui-même, sinon l'attente initiale ne se termine jamais.
+PING_TARGET="8.8.8.8"
+
 # Sorties vidéo, telles que listées par : xrandr | grep " connected"
 LEFT_OUTPUT="DP-1"
 RIGHT_OUTPUT="DP-2"

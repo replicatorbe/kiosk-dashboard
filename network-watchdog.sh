@@ -15,6 +15,12 @@ MAX_FAILS=3        # Redémarrer après 3 échecs consécutifs
 
 [ -r "$CONF" ] && . "$CONF"
 
+# La conf est éditée à la main : une valeur vide ou non numérique donnerait
+# un `sleep` sans argument (boucle à 100 % de CPU) ou un seuil jamais atteint.
+[[ "$CHECK_INTERVAL" =~ ^[0-9]+$ ]] || CHECK_INTERVAL=60
+[[ "$MAX_FAILS"      =~ ^[0-9]+$ ]] || MAX_FAILS=3
+[ -n "$DASHBOARD_HOST" ] || { echo "DASHBOARD_HOST vide, abandon"; exit 1; }
+
 FAIL_COUNT=0
 
 while true; do
@@ -24,12 +30,15 @@ while true; do
         FAIL_COUNT=$((FAIL_COUNT + 1))
         echo "Échec de ping ($FAIL_COUNT/$MAX_FAILS)"
 
-        if [ $FAIL_COUNT -ge $MAX_FAILS ]; then
+        if [ "$FAIL_COUNT" -ge "$MAX_FAILS" ]; then
             echo "Trop d'échecs, redémarrage du système..."
             # Exige la règle sudoers NOPASSWD (voir sudoers.d/kiosk-reboot).
             sudo -n reboot || echo "ERREUR: reboot refusé (règle sudoers manquante ?)"
+            # Remise à zéro : sans elle, un reboot refusé serait retenté à
+            # chaque tour, indéfiniment.
+            FAIL_COUNT=0
         fi
     fi
 
-    sleep $CHECK_INTERVAL
+    sleep "$CHECK_INTERVAL"
 done

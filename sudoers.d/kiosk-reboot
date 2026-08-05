@@ -10,5 +10,12 @@
 #     sudo visudo -c
 #
 # Remplacer KIOSK_USER par l'utilisateur de la session graphique.
+#
+# Les "" qui suivent chaque commande interdisent TOUT argument. Sans eux,
+# sudoers autorise la commande avec n'importe quels arguments : sur Debian
+# reboot est un lien vers systemctl, et `sudo reboot --halt` éteindrait la
+# machine sans la redémarrer (écran mort jusqu'à intervention physique),
+# `sudo reboot -f -n` la réinitialiserait sans démonter les systèmes de
+# fichiers. Les scripts n'appellent `reboot` que sans argument.
 
-KIOSK_USER ALL=(root) NOPASSWD: /sbin/reboot, /usr/sbin/reboot
+KIOSK_USER ALL=(root) NOPASSWD: /sbin/reboot "", /usr/sbin/reboot ""

@@ -15,8 +15,11 @@ CONF=/etc/kiosk-dashboard.conf
 DASHBOARD_URL_LEFT="https://dashboard.example.org"
 DASHBOARD_URL_RIGHT="https://dashboard.example.org/?peek=1"
 
-# Hôte à pinger par le watchdog réseau.
-DASHBOARD_HOST="dashboard.example.org"
+# Cible du test de connectivité, au démarrage et avant chaque relance.
+# Par défaut un résolveur public : le kiosk attend une sortie Internet.
+# Sur un réseau interne sans egress, pointer vers le dashboard lui-même,
+# sinon la boucle d'attente initiale ne se termine jamais.
+PING_TARGET="8.8.8.8"
 
 # Sorties vidéo et géométrie.
 LEFT_OUTPUT="DP-1"
@@ -50,13 +53,16 @@ PROFILE_LEFT="/tmp/chromium-screen-left"
 PROFILE_RIGHT="/tmp/chromium-screen-right"
 
 check_network() {
-    ping -c 1 8.8.8.8 > /dev/null 2>&1
+    ping -c 1 "$PING_TARGET" > /dev/null 2>&1
     return $?
 }
 
-echo "$(date): Vérification du réseau..." > "$LOG"
+echo "$(date): Vérification du réseau ($PING_TARGET)..." > "$LOG"
+tries=0
 while ! check_network; do
-    echo "$(date): Pas de réseau, attente..." >> "$LOG"
+    # Journalisation espacée : une coupure longue ne doit pas remplir /tmp.
+    [ $((tries % 12)) -eq 0 ] && echo "$(date): Pas de réseau, attente..." >> "$LOG"
+    tries=$((tries+1))
     sleep 5
 done
 
@@ -77,8 +83,10 @@ sleep 1
 # Force réveil DPMS
 xset dpms force on >> "$LOG" 2>&1
 
-# Masquer le curseur après 1s d'inactivité
-unclutter -idle 1 &
+# Masquer le curseur après 1s d'inactivité.
+# setsid le détache : sans ça, unclutter reste un enfant du script et ne se
+# termine jamais, ce qui piège les `wait` de la boucle de surveillance.
+setsid unclutter -idle 1 >/dev/null 2>&1 &
 
 # Désactiver économiseur d'écran et DPMS
 xset s off
@@ -113,19 +121,30 @@ CHROMIUM_FLAGS=(
     --force-device-scale-factor="$SCALE_FACTOR"
 )
 
-launch_kiosk() {
-    local pos=$1
-    local profile=$2
-    local extra=$3   # flags supplémentaires optionnels (ex: --mute-audio)
-    local url=$4
-    # shellcheck disable=SC2086  # $extra doit subir le découpage en mots
-    chromium "${CHROMIUM_FLAGS[@]}" \
-        --window-position="$pos" \
-        --window-size="${SCREEN_WIDTH},${SCREEN_HEIGHT}" \
-        --user-data-dir="$profile" \
-        $extra \
-        "$url"
-}
+# Lignes de commande complètes des deux instances.
+#
+# Chromium est lancé directement depuis la boucle, et non via une fonction :
+# `ma_fonction &` fait forker un sous-shell, et $! désignerait alors ce
+# sous-shell et non Chromium. Le `kill` de la boucle tuerait l'intermédiaire
+# en laissant le navigateur orphelin, accroché au verrou de son profil.
+#
+# Gauche : son actif, URL standard.
+# Droite : muté pour éviter le doublon sonore, URL secondaire.
+ARGS_LEFT=(
+    "${CHROMIUM_FLAGS[@]}"
+    --window-position="0,0"
+    --window-size="${SCREEN_WIDTH},${SCREEN_HEIGHT}"
+    --user-data-dir="$PROFILE_LEFT"
+    "$DASHBOARD_URL_LEFT"
+)
+ARGS_RIGHT=(
+    "${CHROMIUM_FLAGS[@]}"
+    --window-position="${SCREEN_WIDTH},0"
+    --window-size="${SCREEN_WIDTH},${SCREEN_HEIGHT}"
+    --user-data-dir="$PROFILE_RIGHT"
+    --mute-audio
+    "$DASHBOARD_URL_RIGHT"
+)
 
 # Force le placement des 2 fenêtres kiosk sur les bons moniteurs
 # (le WM ignore --window-position quand --kiosk est utilisé, on rectifie)
@@ -171,25 +190,30 @@ place_windows() {
 while true; do
     echo "$(date): Lancement de Chromium sur les 2 écrans" >> "$LOG"
 
-    # Gauche : son actif, URL standard.
-    # Droite : muté (--mute-audio) pour éviter le doublon, URL peek.
-    launch_kiosk "0,0"               "$PROFILE_LEFT"  ""             "$DASHBOARD_URL_LEFT"  >> "$LOG" 2>&1 &
+    chromium "${ARGS_LEFT[@]}"  >> "$LOG" 2>&1 &
     PID_LEFT=$!
     sleep 3
-    launch_kiosk "${SCREEN_WIDTH},0" "$PROFILE_RIGHT" "--mute-audio" "$DASHBOARD_URL_RIGHT" >> "$LOG" 2>&1 &
+    chromium "${ARGS_RIGHT[@]}" >> "$LOG" 2>&1 &
     PID_RIGHT=$!
 
     # Donner aux deux fenêtres le temps d'apparaître, puis forcer le placement
     sleep 4
     place_windows
 
-    # Attendre que l'un des deux se termine
-    wait -n
+    # Attendre que l'un des deux se termine.
+    # Les PID sont explicites : un `wait -n` nu se réveillerait sur n'importe
+    # quel autre enfant du script, et un `wait` nu bloquerait indéfiniment sur
+    # un enfant qui ne se termine jamais.
+    wait -n "$PID_LEFT" "$PID_RIGHT" 2>/dev/null
     echo "$(date): Une instance Chromium s'est arrêtée, nettoyage..." >> "$LOG"
 
-    kill "$PID_LEFT"  2>/dev/null
-    kill "$PID_RIGHT" 2>/dev/null
-    wait 2>/dev/null
+    kill "$PID_LEFT" "$PID_RIGHT" 2>/dev/null
+    wait "$PID_LEFT" "$PID_RIGHT" 2>/dev/null
+
+    # Filet de sécurité : un Chromium survivant garderait le verrou de son
+    # profil et empêcherait la nouvelle instance de démarrer.
+    pkill -f "user-data-dir=$PROFILE_LEFT"  2>/dev/null
+    pkill -f "user-data-dir=$PROFILE_RIGHT" 2>/dev/null
 
     sleep 5
 

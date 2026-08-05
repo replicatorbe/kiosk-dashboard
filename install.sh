@@ -16,12 +16,22 @@ SRC="$(cd "$(dirname "$0")" && pwd)"
 BIN=/usr/local/bin
 CONF=/etc/kiosk-dashboard.conf
 KIOSK_USER="${SUDO_USER:-kiosk}"
-AUTOSTART="/home/$KIOSK_USER/.config/autostart/kiosk-dashboard.desktop"
 UNIT=/etc/systemd/system/kiosk-dashboard.service
 SUDOERS=/etc/sudoers.d/kiosk-reboot
 
+# Le home est résolu, jamais deviné : le supposer à /home/<user> ferait
+# fabriquer un répertoire vide qui n'est le home de personne, dans lequel
+# l'autostart serait déposé sans jamais être lu.
+id "$KIOSK_USER" >/dev/null 2>&1 || { echo "Utilisateur inconnu : $KIOSK_USER"; exit 1; }
+HOME_DIR="$(getent passwd "$KIOSK_USER" | cut -d: -f6)"
+[ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ] || {
+    echo "Home introuvable pour $KIOSK_USER (résolu : '${HOME_DIR:-vide}')"; exit 1; }
+
+AUTOSTART="$HOME_DIR/.config/autostart/kiosk-dashboard.desktop"
+
 MODE=autostart
 WITH_SUDOERS=0
+trap 'rm -f "$SUDOERS.new" "$UNIT.tmp"' EXIT
 for arg in "$@"; do
     case "$arg" in
         --systemd) MODE=systemd ;;
@@ -57,17 +67,24 @@ fi
 
 echo "[install] 4/5 — mécanisme de lancement ($MODE)…"
 if [ "$MODE" = systemd ]; then
+    # Écriture atomique : une redirection directe vers $UNIT laisserait une
+    # unité tronquée si sed échoue ou si la partition est pleine.
+    [ -f "$UNIT" ] && cp -a "$UNIT" "$UNIT.bak-$(date +%F-%H%M%S)"
     sed -e "s|^User=.*|User=$KIOSK_USER|" \
-        -e "s|^Environment=XAUTHORITY=.*|Environment=XAUTHORITY=/home/$KIOSK_USER/.Xauthority|" \
-        "$SRC/systemd/kiosk-dashboard.service" > "$UNIT"
-    chmod 644 "$UNIT"
+        -e "s|^Environment=XAUTHORITY=.*|Environment=XAUTHORITY=$HOME_DIR/.Xauthority|" \
+        "$SRC/systemd/kiosk-dashboard.service" > "$UNIT.tmp"
+    install -o root -g root -m 644 "$UNIT.tmp" "$UNIT"
+    rm -f "$UNIT.tmp"
     rm -f "$AUTOSTART"
     systemctl daemon-reload
     systemctl enable kiosk-dashboard.service
     echo "         unité installée + autostart XFCE supprimé"
 else
-    install -d -o "$KIOSK_USER" -g "$KIOSK_USER" "$(dirname "$AUTOSTART")"
-    install -o "$KIOSK_USER" -g "$KIOSK_USER" -m 755 \
+    # Groupe réel de l'utilisateur : supposer un groupe homonyme ferait échouer
+    # l'installation à mi-parcours, scripts et conf déjà posés.
+    KIOSK_GROUP="$(id -gn "$KIOSK_USER")"
+    install -d -o "$KIOSK_USER" -g "$KIOSK_GROUP" "$(dirname "$AUTOSTART")"
+    install -o "$KIOSK_USER" -g "$KIOSK_GROUP" -m 644 \
         "$SRC/autostart/kiosk-dashboard.desktop" "$AUTOSTART"
     if systemctl is-enabled kiosk-dashboard.service >/dev/null 2>&1; then
         systemctl disable --now kiosk-dashboard.service
@@ -80,7 +97,9 @@ echo "[install] 5/5 — règle sudoers reboot…"
 if [ "$WITH_SUDOERS" = 1 ]; then
     sed "s|^KIOSK_USER|$KIOSK_USER|" "$SRC/sudoers.d/kiosk-reboot" > "$SUDOERS.new"
     chmod 440 "$SUDOERS.new"
-    if visudo -c -f "$SUDOERS.new" >/dev/null; then
+    # visudo vit dans /usr/sbin, pas toujours dans le PATH hérité.
+    VISUDO="$(command -v visudo || echo /usr/sbin/visudo)"
+    if "$VISUDO" -c -f "$SUDOERS.new" >/dev/null; then
         mv "$SUDOERS.new" "$SUDOERS"
         echo "         $SUDOERS installé pour $KIOSK_USER"
     else
@@ -88,11 +107,14 @@ if [ "$WITH_SUDOERS" = 1 ]; then
         echo "         ❌ syntaxe sudoers invalide — rien installé"
         exit 1
     fi
-elif sudo -n -u "$KIOSK_USER" true 2>/dev/null; then
-    echo "         ignoré (--sudoers non demandé)"
+elif sudo -n -l -U "$KIOSK_USER" /sbin/reboot >/dev/null 2>&1; then
+    # On teste le droit RÉEL de l'utilisateur cible. Un `sudo -u "$KIOSK_USER"`
+    # exécuté depuis root réussit toujours et ne prouve rien.
+    echo "         déjà autorisé pour $KIOSK_USER, rien à faire"
 else
-    echo "         ignoré — sans --sudoers, la reprise après perte réseau"
-    echo "         (sudo reboot) échouera silencieusement"
+    echo "         ⚠  $KIOSK_USER ne peut pas redémarrer sans mot de passe."
+    echo "            La reprise après perte réseau échouera. Relance avec"
+    echo "            --sudoers pour poser la règle."
 fi
 
 echo
