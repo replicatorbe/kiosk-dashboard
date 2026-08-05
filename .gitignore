@@ -1,0 +1,22 @@
+# Configuration locale — contient les URL et le nommage propres au site.
+# Seul kiosk.conf.example est versionné.
+kiosk.conf
+kiosk-dashboard.conf
+
+# Logs runtime
+*.log
+
+# Profils Chromium (générés dans /tmp au lancement)
+chromium-screen-*/
+
+# Sauvegardes créées par install.sh
+*.bak
+*.bak-*
+
+# OS / éditeurs
+.DS_Store
+*~
+*.swp
+*.swo
+.vscode/
+.idea/

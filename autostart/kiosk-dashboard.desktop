@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Dashboard Kiosk
+Exec=/usr/local/bin/kiosk-dashboard.sh
+Hidden=false
+NoDisplay=false
+X-GNOME-Autostart-enabled=true
+Terminal=false
+StartupNotify=false

@@ -1,0 +1,27 @@
+# Configuration du kiosk — à copier en /etc/kiosk-dashboard.conf
+#
+#   sudo cp kiosk.conf.example /etc/kiosk-dashboard.conf
+#   sudo chmod 644 /etc/kiosk-dashboard.conf
+#
+# Ce fichier est sourcé par kiosk-dashboard.sh et network-watchdog.sh.
+# Il reste hors du dépôt : c'est ici que vivent les valeurs propres au site.
+
+# URL affichée sur chaque écran. Elles peuvent être identiques, ou pointer
+# vers deux vues distinctes du même dashboard.
+DASHBOARD_URL_LEFT="https://dashboard.example.org"
+DASHBOARD_URL_RIGHT="https://dashboard.example.org/?peek=1"
+
+# Hôte pingé par network-watchdog.sh.
+DASHBOARD_HOST="dashboard.example.org"
+
+# Sorties vidéo, telles que listées par : xrandr | grep " connected"
+LEFT_OUTPUT="DP-1"
+RIGHT_OUTPUT="DP-2"
+
+# Géométrie. SCREEN_WIDTH sert aussi à positionner l'écran de droite.
+SCREEN_MODE="2560x1440"
+SCREEN_WIDTH=2560
+SCREEN_HEIGHT=1440
+
+# Zoom Chromium. 3.0 rend le dashboard lisible à 3-4 m sur du 27".
+SCALE_FACTOR="3.0"

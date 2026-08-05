@@ -1,0 +1,117 @@
+# kiosk-dashboard
+
+Affichage permanent d'un tableau de bord sur deux écrans muraux, sous Linux/X11.
+Deux instances Chromium en mode kiosque, une par écran, avec relance automatique
+en cas de plantage ou de coupure réseau.
+
+Conçu pour un mur d'écrans de supervision qui doit tenir des mois sans
+intervention : pas de veille, pas de curseur, pas de popup, pas de session à
+rouvrir après une coupure de courant.
+
+## Ce que ça fait
+
+- Attend que le réseau réponde avant de démarrer.
+- Configure les deux sorties vidéo côte à côte, avec un cycle off/on pour
+  réveiller un écran resté en DPMS.
+- Désactive économiseur d'écran, DPMS et curseur de souris.
+- Force le son actif (démutage + volume 100 %) pour les alertes sonores.
+- Lance deux Chromium `--kiosk`, **une URL par écran** — utile pour afficher
+  deux vues d'un même dashboard.
+- Replace les fenêtres sur les bons moniteurs : le gestionnaire de fenêtres
+  ignore `--window-position` en mode kiosque.
+- Surveille les deux instances : si l'une meurt, les deux sont relancées ;
+  si le réseau est tombé, la machine redémarre.
+
+## Configuration
+
+Tout ce qui est propre à une installation vit dans `/etc/kiosk-dashboard.conf`,
+hors du dépôt. Les scripts embarquent des défauts de démonstration pointant
+vers `example.org`.
+
+```bash
+sudo cp kiosk.conf.example /etc/kiosk-dashboard.conf
+sudo nano /etc/kiosk-dashboard.conf
+```
+
+| Variable | Rôle |
+|---|---|
+| `DASHBOARD_URL_LEFT` / `_RIGHT` | URL de chaque écran (identiques ou distinctes) |
+| `DASHBOARD_HOST` | hôte pingé par le watchdog |
+| `LEFT_OUTPUT` / `RIGHT_OUTPUT` | sorties vidéo, cf. `xrandr \| grep " connected"` |
+| `SCREEN_MODE`, `SCREEN_WIDTH`, `SCREEN_HEIGHT` | géométrie |
+| `SCALE_FACTOR` | zoom Chromium — `3.0` rend lisible à 3-4 m sur du 27" |
+
+Le son n'est actif que sur l'écran de gauche : les deux pages émettant les
+mêmes alertes sonores, la droite est lancée avec `--mute-audio` pour éviter
+le doublon.
+
+## Installation
+
+```bash
+sudo ./install.sh                      # scripts + conf + autostart XFCE
+sudo ./install.sh --systemd            # scripts + conf + unité systemd
+sudo ./install.sh --systemd --sudoers  # + règle NOPASSWD reboot
+```
+
+Autostart et systemd sont exclusifs — installer l'un désactive l'autre. Deux
+instances simultanées se disputeraient le placement des fenêtres.
+
+## Deux pièges rencontrés en production
+
+**Identification des fenêtres.** Les deux fenêtres portent le même titre — c'est
+la même application — et l'ordre d'apparition dans `wmctrl -l` n'est pas
+garanti. Tant que les deux écrans affichent la même URL, une inversion est
+invisible ; dès qu'ils diffèrent, elle met la mauvaise vue de chaque côté.
+`place_windows()` récupère donc le PID de chaque fenêtre via `wmctrl -lp`, puis
+lit `/proc/<pid>/cmdline` pour retrouver son `--user-data-dir`. **Les profils
+Chromium servent d'identifiants** : ils doivent rester distincts entre les
+deux écrans.
+
+**Le reboot de secours a besoin de sudoers.** La boucle de récupération appelle
+`sudo reboot` quand le réseau est perdu. Sans règle `NOPASSWD`, sudo réclame un
+mot de passe que personne ne saisira — la commande reste bloquée ou échoue, et
+la reprise automatique ne fonctionne pas, silencieusement. Appartenir au groupe
+`sudo` ne suffit pas : c'est l'absence de mot de passe qui compte, pas les
+droits. `install.sh --sudoers` pose la règle minimale (`/sbin/reboot` seul,
+validée par `visudo -c`), et les scripts utilisent `sudo -n` pour échouer
+immédiatement en le signalant dans le log plutôt que d'attendre indéfiniment.
+
+## Contenu
+
+| Fichier | Rôle |
+|---|---|
+| `kiosk-dashboard.sh` | script principal — écrans, Chromium, boucle de surveillance |
+| `kiosk.conf.example` | modèle de `/etc/kiosk-dashboard.conf` |
+| `network-watchdog.sh` | reboot après 3 échecs de ping consécutifs (optionnel) |
+| `autostart/kiosk-dashboard.desktop` | lancement à l'ouverture de session XFCE |
+| `systemd/kiosk-dashboard.service` | lancement par systemd (alternative) |
+| `sudoers.d/kiosk-reboot` | règle NOPASSWD pour le reboot de secours |
+| `install.sh` | déploiement, avec sauvegarde des versions précédentes |
+
+`network-watchdog.sh` n'est lancé par rien par défaut : `kiosk-dashboard.sh`
+fait déjà sa propre vérification réseau. Il est fourni pour les cas où l'on
+veut surveiller la joignabilité du dashboard lui-même, et non juste la sortie
+Internet.
+
+## Dépendances
+
+`chromium`, `xrandr`, `xset`, `wmctrl`, `unclutter`, `pactl` (PulseAudio).
+
+```bash
+sudo apt install chromium x11-xserver-utils wmctrl unclutter pulseaudio-utils
+```
+
+## Exploitation
+
+```bash
+tail -f /tmp/kiosk.log                            # log runtime
+pkill -f kiosk-dashboard.sh; pkill -f chromium    # arrêt complet
+xrandr | grep " connected"                        # état des sorties vidéo
+```
+
+Les profils Chromium vivent dans `/tmp/chromium-screen-{left,right}` et sont
+recréés à chaque démarrage — les vider ne casse rien.
+
+## Licence
+
+MIT — voir [LICENSE](LICENSE).

@@ -1,0 +1,14 @@
+# Autorise l'utilisateur du kiosk à redémarrer la machine sans mot de passe.
+#
+# kiosk-dashboard.sh et network-watchdog.sh redémarrent la machine quand le
+# réseau est durablement perdu. Sans cette règle, sudo réclame un mot de passe
+# que personne ne saisira jamais : la récupération automatique ne fonctionne
+# pas, et l'échec est silencieux.
+#
+# Installation (install.sh --sudoers le fait, en substituant l'utilisateur) :
+#     sudo install -m 440 -o root -g root sudoers.d/kiosk-reboot /etc/sudoers.d/kiosk-reboot
+#     sudo visudo -c
+#
+# Remplacer KIOSK_USER par l'utilisateur de la session graphique.
+
+KIOSK_USER ALL=(root) NOPASSWD: /sbin/reboot, /usr/sbin/reboot

@@ -1,0 +1,20 @@
+[Unit]
+Description=Dashboard Kiosk
+After=network-online.target graphical.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# User et XAUTHORITY doivent désigner l'utilisateur de la session graphique.
+# install.sh --systemd y substitue automatiquement l'utilisateur courant.
+# Une valeur non résolue fait échouer le service en status=217/USER, en boucle
+# silencieuse toutes les RestartSec secondes.
+User=kiosk
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=/home/kiosk/.Xauthority
+ExecStart=/usr/local/bin/kiosk-dashboard.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=graphical.target
