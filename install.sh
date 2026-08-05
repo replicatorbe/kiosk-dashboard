@@ -73,8 +73,8 @@ if [ "$MODE" = systemd ]; then
     sed -e "s|^User=.*|User=$KIOSK_USER|" \
         -e "s|^Environment=XAUTHORITY=.*|Environment=XAUTHORITY=$HOME_DIR/.Xauthority|" \
         "$SRC/systemd/kiosk-dashboard.service" > "$UNIT.tmp"
-    install -o root -g root -m 644 "$UNIT.tmp" "$UNIT"
-    rm -f "$UNIT.tmp"
+    chown root:root "$UNIT.tmp" && chmod 644 "$UNIT.tmp"
+    mv -f "$UNIT.tmp" "$UNIT"   # rename() : l'unité n'est jamais tronquée
     rm -f "$AUTOSTART"
     systemctl daemon-reload
     systemctl enable kiosk-dashboard.service
@@ -120,8 +120,8 @@ fi
 echo
 echo "[install] terminé. Pour appliquer sans rebooter, depuis la session de $KIOSK_USER :"
 if [ "$MODE" = systemd ]; then
-    echo "    pkill -f kiosk-dashboard.sh; pkill -f chromium; sudo systemctl restart kiosk-dashboard"
+    echo "    pkill -f 'bin/kiosk-dashboard.sh'; pkill -f 'user-data-dir=/tmp/chromium-screen'; sudo systemctl restart kiosk-dashboard"
 else
-    echo "    pkill -f kiosk-dashboard.sh; pkill -f chromium; sleep 3; \\"
+    echo "    pkill -f 'bin/kiosk-dashboard.sh'; pkill -f 'user-data-dir=/tmp/chromium-screen'; sleep 3; \\"
     echo "    DISPLAY=:0 setsid $BIN/kiosk-dashboard.sh >/dev/null 2>&1 &"
 fi

@@ -33,7 +33,7 @@ while true; do
         if [ "$FAIL_COUNT" -ge "$MAX_FAILS" ]; then
             echo "Trop d'échecs, redémarrage du système..."
             # Exige la règle sudoers NOPASSWD (voir sudoers.d/kiosk-reboot).
-            sudo -n reboot || echo "ERREUR: reboot refusé (règle sudoers manquante ?)"
+            sudo -n /sbin/reboot || echo "ERREUR: reboot refusé (règle sudoers manquante ?)"
             # Remise à zéro : sans elle, un reboot refusé serait retenté à
             # chaque tour, indéfiniment.
             FAIL_COUNT=0

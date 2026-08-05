@@ -84,9 +84,16 @@ sleep 1
 xset dpms force on >> "$LOG" 2>&1
 
 # Masquer le curseur après 1s d'inactivité.
-# setsid le détache : sans ça, unclutter reste un enfant du script et ne se
-# termine jamais, ce qui piège les `wait` de la boucle de surveillance.
-setsid unclutter -idle 1 >/dev/null 2>&1 &
+#
+# --fork est nécessaire : dans un script non interactif le job d'arrière-plan
+# n'est pas chef de groupe, donc `setsid` seul se contente d'un setsid() sans
+# forker et le processus RESTE un enfant du script (PPID inchangé, vérifié).
+#
+# Ce n'est de toute façon pas ce qui protège la boucle de surveillance : la
+# vraie protection est que les `wait` plus bas nomment explicitement les PID
+# des deux Chromium. unclutter ne se terminant jamais, un `wait` nu bloquerait
+# indéfiniment — ne pas y revenir.
+setsid --fork unclutter -idle 1 >/dev/null 2>&1 &
 
 # Désactiver économiseur d'écran et DPMS
 xset s off
@@ -222,7 +229,9 @@ while true; do
     # sans elle, sudo attend un mot de passe qui ne viendra jamais.
     if ! check_network; then
         echo "$(date): Perte de connexion réseau détectée, redémarrage du système..." >> "$LOG"
-        sudo -n reboot >> "$LOG" 2>&1 \
+        # Chemin absolu : reboot n'est pas dans le PATH d'un utilisateur non
+        # root, et il correspond littéralement à la règle sudoers.
+        sudo -n /sbin/reboot >> "$LOG" 2>&1 \
             || echo "$(date): ERREUR: reboot refusé (règle sudoers manquante ?)" >> "$LOG"
     fi
 done

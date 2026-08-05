@@ -126,7 +126,10 @@ sudo apt install chromium x11-xserver-utils wmctrl unclutter pulseaudio-utils
 
 ```bash
 tail -f /tmp/kiosk.log                            # log runtime
-pkill -f kiosk-dashboard.sh; pkill -f chromium    # arrêt complet
+# Arrêt complet. Le motif vise les profils du kiosk : un `pkill -f chromium`
+# tuerait aussi les Chromium personnels de l'utilisateur.
+pkill -f 'bin/kiosk-dashboard.sh'
+pkill -f 'user-data-dir=/tmp/chromium-screen'
 xrandr | grep " connected"                        # état des sorties vidéo
 ```
 
@@ -135,9 +138,11 @@ sont pas effacés par les scripts : les sessions du dashboard survivent donc
 d'un lancement à l'autre, jusqu'au nettoyage de `/tmp` au redémarrage. Les
 vider à la main ne casse rien.
 
-Sur une machine partagée, préférer un chemin non prévisible : un autre
-utilisateur local peut pré-créer ces répertoires en mode permissif avant le
-démarrage du kiosk et lire ensuite les cookies de session du dashboard.
+Sur une machine partagée, préférer un chemin non prévisible pour ces profils
+comme pour `/tmp/kiosk.log` : un autre utilisateur local peut les pré-créer
+avant le démarrage du kiosk — en mode permissif pour lire ensuite les cookies
+de session du dashboard, ou en fichier non inscriptible pour faire échouer
+toute la journalisation en silence.
 
 ## Licence
 
