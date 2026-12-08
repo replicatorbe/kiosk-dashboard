@@ -21,6 +21,10 @@ rouvrir après une coupure de courant.
   ignore `--window-position` en mode kiosque.
 - Surveille les deux instances : si l'une meurt, les deux sont relancées ;
   si le réseau est tombé, la machine redémarre.
+- En option, fait **alterner deux paires de vues** (par exemple deux sites ou
+  deux organisations) : chaque fenêtre garde ses deux vues chargées dans deux
+  onglets, invisibles en mode kiosque, et les deux écrans basculent ensemble à
+  intervalle fixe, sans écran noir ni rechargement.
 
 ## Configuration
 
@@ -41,6 +45,28 @@ sudo nano /etc/kiosk-dashboard.conf
 | `LEFT_OUTPUT` / `RIGHT_OUTPUT` | sorties vidéo, cf. `xrandr \| grep " connected"` |
 | `SCREEN_MODE`, `SCREEN_WIDTH`, `SCREEN_HEIGHT` | géométrie |
 | `SCALE_FACTOR` | zoom Chromium — `3.0` rend lisible à 3-4 m sur du 27" |
+| `DASHBOARD_URL_LEFT_2` / `_RIGHT_2` | deuxième paire de vues (rotation) — vides : une seule paire |
+| `ROTATE_SECONDS` | durée d'affichage de chaque paire — `60` par défaut |
+
+### Rotation de deux paires
+
+Quand `DASHBOARD_URL_LEFT_2` et `DASHBOARD_URL_RIGHT_2` sont remplis, chaque
+Chromium est lancé avec une interface de pilotage locale
+(`--remote-debugging-port`, 9222 à gauche et 9223 à droite, à l'écoute de
+`127.0.0.1` seulement). Le script ouvre la deuxième vue dans un onglet
+(`PUT /json/new`), puis bascule les deux fenêtres ensemble
+(`/json/activate`) toutes les `ROTATE_SECONDS`. Les onglets cachés ne sont
+pas mis en veille (`--disable-background-timer-throttling`,
+`--disable-renderer-backgrounding`) : chaque vue reste à jour.
+
+La fenêtre de droite est basculée en premier et celle de gauche en dernier,
+pour que la gauche garde le focus : le gestionnaire de fenêtres ne maintient
+une fenêtre plein écran au-dessus du panneau XFCE (placé sur l'écran de
+gauche) que si elle a le focus. Régler aussi les panneaux XFCE sur « toujours
+masqué » évite qu'ils réapparaissent si le focus change.
+
+Si le dashboard joue des alertes sonores, il doit lui-même se taire quand il
+n'est pas visible (`document.hidden`), sans quoi l'onglet caché sonnerait aussi.
 
 Le son n'est actif que sur l'écran de gauche : les deux pages émettant les
 mêmes alertes sonores, la droite est lancée avec `--mute-audio` pour éviter
@@ -97,6 +123,11 @@ suffisent pas. Il faut une stratégie d'entreprise Chromium dans
 `URLBlocklist: ["*"]` avec une `URLAllowlist` limitée au dashboard — et
 condamner physiquement les ports USB accessibles au public.
 
+La rotation ouvre une interface de pilotage de Chromium sur `127.0.0.1`
+(ports 9222 et 9223) : elle n'est pas joignable depuis le réseau, mais tout
+programme exécuté localement sous n'importe quel compte peut piloter les deux
+navigateurs. Sur une machine partagée, ne pas activer la rotation.
+
 ## Contenu
 
 | Fichier | Rôle |
@@ -116,10 +147,11 @@ Internet.
 
 ## Dépendances
 
-`chromium`, `xrandr`, `xset`, `wmctrl`, `unclutter`, `pactl` (PulseAudio).
+`chromium`, `xrandr`, `xset`, `wmctrl`, `unclutter`, `pactl` (PulseAudio) ;
+pour la rotation, `curl` et `python3`.
 
 ```bash
-sudo apt install chromium x11-xserver-utils wmctrl unclutter pulseaudio-utils
+sudo apt install chromium x11-xserver-utils wmctrl unclutter pulseaudio-utils curl python3
 ```
 
 ## Exploitation

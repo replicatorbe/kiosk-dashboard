@@ -11,6 +11,15 @@
 DASHBOARD_URL_LEFT="https://dashboard.example.org"
 DASHBOARD_URL_RIGHT="https://dashboard.example.org/?peek=1"
 
+# Rotation (facultatif) : une deuxième paire de vues, affichée en alternance avec
+# la première. Chaque fenêtre garde ses deux vues chargées dans deux onglets
+# (invisibles en mode kiosque) et les deux écrans basculent ensemble toutes les
+# ROTATE_SECONDS secondes : on voit toujours une paire complète. Laisser vides
+# pour une seule paire (fonctionnement d'origine).
+DASHBOARD_URL_LEFT_2=""
+DASHBOARD_URL_RIGHT_2=""
+ROTATE_SECONDS=60
+
 # Hôte pingé par network-watchdog.sh.
 DASHBOARD_HOST="dashboard.example.org"
 
