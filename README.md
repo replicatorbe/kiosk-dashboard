@@ -1,8 +1,8 @@
 # kiosk-dashboard
 
-Affichage permanent d'un tableau de bord sur deux écrans muraux, sous Linux/X11.
-Deux instances Chromium en mode kiosque, une par écran, avec relance automatique
-en cas de plantage ou de coupure réseau.
+Affichage permanent d'un tableau de bord sur deux écrans muraux — ou un seul —
+sous Linux/X11. Une instance Chromium en mode kiosque par écran, avec relance
+automatique en cas de plantage ou de coupure réseau.
 
 Conçu pour un mur d'écrans de supervision qui doit tenir des mois sans
 intervention : pas de veille, pas de curseur, pas de popup, pas de session à
@@ -42,11 +42,29 @@ sudo nano /etc/kiosk-dashboard.conf
 | `DASHBOARD_URL_LEFT` / `_RIGHT` | URL de chaque écran (identiques ou distinctes) |
 | `DASHBOARD_HOST` | hôte pingé par le watchdog |
 | `PING_TARGET` | cible du test de connectivité — `8.8.8.8` par défaut |
-| `LEFT_OUTPUT` / `RIGHT_OUTPUT` | sorties vidéo, cf. `xrandr \| grep " connected"` |
+| `LEFT_OUTPUT` / `RIGHT_OUTPUT` | sorties vidéo, cf. `xrandr \| grep " connected"` — `RIGHT_OUTPUT` vide : un seul écran |
 | `SCREEN_MODE`, `SCREEN_WIDTH`, `SCREEN_HEIGHT` | géométrie |
 | `SCALE_FACTOR` | zoom Chromium — `3.0` rend lisible à 3-4 m sur du 27" |
 | `DASHBOARD_URL_LEFT_2` / `_RIGHT_2` | deuxième paire de vues (rotation) — vides : une seule paire |
 | `ROTATE_SECONDS` | durée d'affichage de chaque paire — `60` par défaut |
+
+### Un seul écran
+
+Laisser `RIGHT_OUTPUT` vide. Seule la fenêtre de gauche est lancée, sur tout
+l'écran (`LEFT_OUTPUT`, `SCREEN_WIDTH` × `SCREEN_HEIGHT`) ; les variables
+`*_RIGHT*` sont ignorées. La surveillance ne porte que sur cette instance. La
+rotation reste possible : `DASHBOARD_URL_LEFT_2` suffit, l'écran alterne alors
+entre deux vues.
+
+```bash
+DASHBOARD_URL_LEFT="https://dashboard.example.org/?ecran=accueil"
+LEFT_OUTPUT="HDMI-1"
+RIGHT_OUTPUT=""
+SCREEN_MODE="1920x1080"
+SCREEN_WIDTH=1920
+SCREEN_HEIGHT=1080
+SCALE_FACTOR="1.0"
+```
 
 ### Rotation de deux paires
 
@@ -82,6 +100,25 @@ sudo ./install.sh --systemd --sudoers  # + règle NOPASSWD reboot
 
 Autostart et systemd sont exclusifs — installer l'un désactive l'autre. Deux
 instances simultanées se disputeraient le placement des fenêtres.
+
+## Session graphique : X11 obligatoire
+
+Le script pilote l'affichage avec `xrandr`, `xset` et `wmctrl` : il ne
+fonctionne pas sous Wayland. Sur une Debian récente avec GNOME (Wayland par
+défaut), passer GDM en Xorg et activer l'ouverture de session automatique dans
+`/etc/gdm3/daemon.conf` :
+
+```ini
+[daemon]
+WaylandEnable=false
+AutomaticLoginEnable=true
+AutomaticLogin=kiosk
+```
+
+L'autostart (`~/.config/autostart`) est lu aussi par GNOME. Sous GNOME, la vue
+« Activités » s'ouvre au démarrage par-dessus le kiosque ; une petite extension
+qui la désactive pendant le démarrage (`Main.sessionMode.hasOverview = false`
+jusqu'à `startup-complete`) règle le problème.
 
 ## Deux pièges rencontrés en production
 
@@ -147,7 +184,7 @@ Internet.
 
 ## Dépendances
 
-`chromium`, `xrandr`, `xset`, `wmctrl`, `unclutter`, `pactl` (PulseAudio) ;
+`chromium`, `xrandr`, `xset`, `wmctrl`, `unclutter`, `pactl` (PulseAudio ou PipeWire) ;
 pour la rotation, `curl` et `python3`.
 
 ```bash

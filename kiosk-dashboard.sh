@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# kiosk-dashboard.sh — affichage permanent d'un dashboard sur deux écrans.
+# kiosk-dashboard.sh — affichage permanent d'un dashboard sur deux écrans (ou un seul).
 # sMug (Jérôme Fafchamps)
 #
 # Toute la configuration site-spécifique (URL, sorties vidéo, résolution) vit
@@ -65,8 +65,13 @@ PROFILE_RIGHT="/tmp/chromium-screen-right"
 # paire complète (gauche « Maintenant », droite « Fil »), sans écran noir ni rechargement. Pilotage
 # par l'interface locale de Chromium (/json/new, /json/activate), à l'écoute de 127.0.0.1 seulement.
 # Un tableau caché ne sonne pas (wall.js, document.hidden).
+# Mode un écran : RIGHT_OUTPUT vide. Seule la fenêtre de gauche est lancée, sur tout l'écran ;
+# les variables *_RIGHT* sont ignorées.
+SINGLE=0
+[ -z "$RIGHT_OUTPUT" ] && SINGLE=1
+
 ROTATE=0
-if [ -n "$DASHBOARD_URL_LEFT_2" ] && [ -n "$DASHBOARD_URL_RIGHT_2" ]; then
+if [ -n "$DASHBOARD_URL_LEFT_2" ] && { [ "$SINGLE" = 1 ] || [ -n "$DASHBOARD_URL_RIGHT_2" ]; }; then
     ROTATE=1
 fi
 CDP_LEFT=9222
@@ -109,8 +114,19 @@ cdp_activate() {
 rotate_loop() {
     local l1 l2 r1 r2 cur=1
     l1=$(cdp_first_page "$CDP_LEFT")  || { echo "$(date): WARN: rotation : onglet gauche introuvable" >> "$LOG"; return; }
-    r1=$(cdp_first_page "$CDP_RIGHT") || { echo "$(date): WARN: rotation : onglet droit introuvable" >> "$LOG"; return; }
     l2=$(cdp_new_tab "$CDP_LEFT"  "$DASHBOARD_URL_LEFT_2")
+    if [ "$SINGLE" = 1 ]; then
+        [ -n "$l2" ] || { echo "$(date): WARN: rotation : second onglet non ouvert, une seule vue" >> "$LOG"; return; }
+        sleep 2
+        cdp_activate "$CDP_LEFT" "$l1"
+        echo "$(date): Rotation active (un écran) : 2 vues, ${ROTATE_SECONDS} s chacune" >> "$LOG"
+        while true; do
+            sleep "$ROTATE_SECONDS"
+            if [ "$cur" = 1 ]; then cdp_activate "$CDP_LEFT" "$l2"; cur=2
+            else cdp_activate "$CDP_LEFT" "$l1"; cur=1; fi
+        done
+    fi
+    r1=$(cdp_first_page "$CDP_RIGHT") || { echo "$(date): WARN: rotation : onglet droit introuvable" >> "$LOG"; return; }
     r2=$(cdp_new_tab "$CDP_RIGHT" "$DASHBOARD_URL_RIGHT_2")
     if [ -z "$l2" ] || [ -z "$r2" ]; then
         echo "$(date): WARN: rotation : second onglet non ouvert (gauche='$l2' droite='$r2'), une seule paire" >> "$LOG"
@@ -151,14 +167,18 @@ echo "$(date): Réseau OK, démarrage du kiosque..." >> "$LOG"
 # Attendre que X soit prêt
 sleep 5
 
-# Configurer les 2 écrans côte à côte (résolution native)
-echo "$(date): Configuration des écrans ($LEFT_OUTPUT gauche, $RIGHT_OUTPUT droite)" >> "$LOG"
+# Configurer les écrans côte à côte (résolution native)
+if [ "$SINGLE" = 1 ]; then
+    echo "$(date): Configuration de l'écran ($LEFT_OUTPUT, mode un écran)" >> "$LOG"
+else
+    echo "$(date): Configuration des écrans ($LEFT_OUTPUT gauche, $RIGHT_OUTPUT droite)" >> "$LOG"
+fi
 # Cycle off/on pour forcer la sortie à se réveiller même si elle était en DPMS
 xrandr --output "$LEFT_OUTPUT"  --off                                              >> "$LOG" 2>&1
-xrandr --output "$RIGHT_OUTPUT" --off                                              >> "$LOG" 2>&1
+[ "$SINGLE" = 1 ] || xrandr --output "$RIGHT_OUTPUT" --off                         >> "$LOG" 2>&1
 sleep 1
 xrandr --output "$LEFT_OUTPUT"  --mode "$SCREEN_MODE" --pos "$LEFT_POS"  --primary >> "$LOG" 2>&1
-xrandr --output "$RIGHT_OUTPUT" --mode "$SCREEN_MODE" --pos "$RIGHT_POS"            >> "$LOG" 2>&1
+[ "$SINGLE" = 1 ] || xrandr --output "$RIGHT_OUTPUT" --mode "$SCREEN_MODE" --pos "$RIGHT_POS" >> "$LOG" 2>&1
 sleep 1
 # Force réveil DPMS
 xset dpms force on >> "$LOG" 2>&1
@@ -267,10 +287,24 @@ place_windows() {
                 *"$PROFILE_LEFT"*)  wid_left="$wid"  ;;
             esac
         done < <(wmctrl -lp 2>/dev/null)
-        [ -n "$wid_left" ] && [ -n "$wid_right" ] && break
+        [ -n "$wid_left" ] && { [ "$SINGLE" = 1 ] || [ -n "$wid_right" ]; } && break
         sleep 0.5
         tries=$((tries-1))
     done
+    if [ "$SINGLE" = 1 ]; then
+        if [ -z "$wid_left" ]; then
+            echo "$(date): WARN: fenêtre kiosk introuvable" >> "$LOG"
+            return
+        fi
+        wmctrl -i -r "$wid_left" -b remove,fullscreen,maximized_vert,maximized_horz 2>>"$LOG"
+        sleep 0.3
+        wmctrl -i -r "$wid_left" -e "0,0,0,${SCREEN_WIDTH},${SCREEN_HEIGHT}" 2>>"$LOG"
+        sleep 0.3
+        wmctrl -i -r "$wid_left" -b add,fullscreen 2>>"$LOG"
+        wmctrl -i -a "$wid_left" 2>>"$LOG"
+        echo "$(date): Fenêtre placée: $wid_left → 0,0" >> "$LOG"
+        return
+    fi
     if [ -z "$wid_left" ] || [ -z "$wid_right" ]; then
         echo "$(date): WARN: fenêtres kiosk introuvables (gauche='$wid_left' droite='$wid_right')" >> "$LOG"
         return
@@ -293,13 +327,19 @@ place_windows() {
 
 # Boucle : si l'un des Chromium meurt, on tue l'autre et on relance les deux
 while true; do
-    echo "$(date): Lancement de Chromium sur les 2 écrans" >> "$LOG"
-
-    chromium "${ARGS_LEFT[@]}"  >> "$LOG" 2>&1 &
-    PID_LEFT=$!
-    sleep 3
-    chromium "${ARGS_RIGHT[@]}" >> "$LOG" 2>&1 &
-    PID_RIGHT=$!
+    PID_RIGHT=""
+    if [ "$SINGLE" = 1 ]; then
+        echo "$(date): Lancement de Chromium (un écran)" >> "$LOG"
+        chromium "${ARGS_LEFT[@]}"  >> "$LOG" 2>&1 &
+        PID_LEFT=$!
+    else
+        echo "$(date): Lancement de Chromium sur les 2 écrans" >> "$LOG"
+        chromium "${ARGS_LEFT[@]}"  >> "$LOG" 2>&1 &
+        PID_LEFT=$!
+        sleep 3
+        chromium "${ARGS_RIGHT[@]}" >> "$LOG" 2>&1 &
+        PID_RIGHT=$!
+    fi
 
     # Donner aux deux fenêtres le temps d'apparaître, puis forcer le placement
     sleep 4
@@ -315,12 +355,13 @@ while true; do
     # Les PID sont explicites : un `wait -n` nu se réveillerait sur n'importe
     # quel autre enfant du script, et un `wait` nu bloquerait indéfiniment sur
     # un enfant qui ne se termine jamais.
-    wait -n "$PID_LEFT" "$PID_RIGHT" 2>/dev/null
+    # $PID_RIGHT sans guillemets : vide en mode un écran, il disparaît de la liste.
+    wait -n "$PID_LEFT" $PID_RIGHT 2>/dev/null
     echo "$(date): Une instance Chromium s'est arrêtée, nettoyage..." >> "$LOG"
 
-    kill "$PID_LEFT" "$PID_RIGHT" 2>/dev/null
+    kill "$PID_LEFT" $PID_RIGHT 2>/dev/null
     [ -n "$PID_ROT" ] && kill "$PID_ROT" 2>/dev/null
-    wait "$PID_LEFT" "$PID_RIGHT" 2>/dev/null
+    wait "$PID_LEFT" $PID_RIGHT 2>/dev/null
 
     # Filet de sécurité : un Chromium survivant garderait le verrou de son
     # profil et empêcherait la nouvelle instance de démarrer.
