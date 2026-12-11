@@ -56,6 +56,13 @@ l'écran (`LEFT_OUTPUT`, `SCREEN_WIDTH` × `SCREEN_HEIGHT`) ; les variables
 rotation reste possible : `DASHBOARD_URL_LEFT_2` suffit, l'écran alterne alors
 entre deux vues.
 
+Si `LEFT_OUTPUT` n'est pas branchée au démarrage (écran passé sur une autre
+prise, autre écran, adaptateur), le script prend la première sortie branchée et
+le signale dans le log. Si `SCREEN_MODE` est refusé par l'écran, il prend le
+mode préféré de l'écran et adapte la taille de la fenêtre à la géométrie réelle.
+Si aucun écran n'est détecté (écran éteint au démarrage), la configuration est
+gardée telle quelle.
+
 ```bash
 DASHBOARD_URL_LEFT="https://dashboard.example.org/?ecran=accueil"
 LEFT_OUTPUT="HDMI-1"

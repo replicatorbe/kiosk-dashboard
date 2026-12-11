@@ -32,7 +32,8 @@ PING_TARGET="8.8.8.8"
 # Sorties vidéo, telles que listées par : xrandr | grep " connected"
 # Un seul écran : laisser RIGHT_OUTPUT vide. Seule la fenêtre de gauche est
 # lancée ; les variables *_RIGHT* sont ignorées et la rotation n'a besoin que
-# de DASHBOARD_URL_LEFT_2.
+# de DASHBOARD_URL_LEFT_2. Si LEFT_OUTPUT n'est pas branchée, la première sortie
+# branchée est prise à sa place (avertissement dans le log).
 LEFT_OUTPUT="DP-1"
 RIGHT_OUTPUT="DP-2"
 

@@ -167,6 +167,18 @@ echo "$(date): Réseau OK, démarrage du kiosque..." >> "$LOG"
 # Attendre que X soit prêt
 sleep 5
 
+# Mode un écran : si la sortie configurée n'est pas branchée (écran déplacé sur une autre prise,
+# autre écran, adaptateur), on prend la première sortie branchée plutôt que de configurer une
+# sortie vide. Aucune sortie branchée (écran éteint au démarrage) : on garde la configuration.
+if [ "$SINGLE" = 1 ]; then
+    CONNECTED=$(xrandr --query 2>/dev/null | awk '$2 == "connected" { print $1 }')
+    if [ -n "$CONNECTED" ] && ! printf '%s\n' "$CONNECTED" | grep -qxF "$LEFT_OUTPUT"; then
+        DETECTED=$(printf '%s\n' "$CONNECTED" | head -n 1)
+        echo "$(date): WARN: sortie $LEFT_OUTPUT non branchée, $DETECTED utilisée (à corriger dans $CONF)" >> "$LOG"
+        LEFT_OUTPUT="$DETECTED"
+    fi
+fi
+
 # Configurer les écrans côte à côte (résolution native)
 if [ "$SINGLE" = 1 ]; then
     echo "$(date): Configuration de l'écran ($LEFT_OUTPUT, mode un écran)" >> "$LOG"
@@ -177,9 +189,26 @@ fi
 xrandr --output "$LEFT_OUTPUT"  --off                                              >> "$LOG" 2>&1
 [ "$SINGLE" = 1 ] || xrandr --output "$RIGHT_OUTPUT" --off                         >> "$LOG" 2>&1
 sleep 1
-xrandr --output "$LEFT_OUTPUT"  --mode "$SCREEN_MODE" --pos "$LEFT_POS"  --primary >> "$LOG" 2>&1
+if ! xrandr --output "$LEFT_OUTPUT"  --mode "$SCREEN_MODE" --pos "$LEFT_POS"  --primary >> "$LOG" 2>&1; then
+    # Mode refusé (autre écran) : la sortie vient d'être éteinte, il faut la rallumer quoi qu'il
+    # arrive. Mode préféré de l'écran.
+    echo "$(date): WARN: mode $SCREEN_MODE refusé sur $LEFT_OUTPUT, mode préféré de l'écran utilisé" >> "$LOG"
+    xrandr --output "$LEFT_OUTPUT" --auto --pos "$LEFT_POS" --primary >> "$LOG" 2>&1
+fi
 [ "$SINGLE" = 1 ] || xrandr --output "$RIGHT_OUTPUT" --mode "$SCREEN_MODE" --pos "$RIGHT_POS" >> "$LOG" 2>&1
 sleep 1
+# Mode un écran : géométrie réelle de la sortie (elle diffère de la conf si le mode préféré a été
+# pris), pour que Chromium et place_windows() couvrent tout l'écran.
+if [ "$SINGLE" = 1 ]; then
+    GEOM=$(xrandr --query 2>/dev/null | awk -v o="$LEFT_OUTPUT" '$1 == o { for (i = 3; i <= NF; i++) if ($i ~ /^[0-9]+x[0-9]+\+/) { print $i; exit } }')
+    if [[ "$GEOM" =~ ^([0-9]+)x([0-9]+)\+ ]]; then
+        if [ "${BASH_REMATCH[1]}" != "$SCREEN_WIDTH" ] || [ "${BASH_REMATCH[2]}" != "$SCREEN_HEIGHT" ]; then
+            echo "$(date): Géométrie réelle ${BASH_REMATCH[1]}x${BASH_REMATCH[2]} (conf ${SCREEN_WIDTH}x${SCREEN_HEIGHT})" >> "$LOG"
+        fi
+        SCREEN_WIDTH="${BASH_REMATCH[1]}"
+        SCREEN_HEIGHT="${BASH_REMATCH[2]}"
+    fi
+fi
 # Force réveil DPMS
 xset dpms force on >> "$LOG" 2>&1
 
